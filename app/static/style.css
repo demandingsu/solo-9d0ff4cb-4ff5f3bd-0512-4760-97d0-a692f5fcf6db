@@ -38,3 +38,35 @@ span.ng { color: #c00; font-weight: 700; }
         padding: 2px 10px; margin: 2px; font-size: 13px; }
 .hint { font-size: 12px; color: #777; }
 .muted { color: #999; }
+
+/* 顶部导航 */
+.topnav { margin-top: 10px; display: flex; gap: 8px; flex-wrap: wrap; }
+.topnav a { display: inline-block; color: #dce7f5; text-decoration: none;
+            font-size: 13px; padding: 4px 12px; border: 1px solid rgba(255,255,255,.35);
+            border-radius: 14px; }
+.topnav a:hover { background: rgba(255,255,255,.12); color: #fff; }
+.topnav a.active { background: #fff; color: #1f3a5f; border-color: #fff; font-weight: 700; }
+
+/* 签样页 */
+.subhead { font-size: 14px; margin: 14px 0 6px; }
+.status { display: inline-block; border-radius: 4px; padding: 2px 8px;
+          font-size: 12px; font-weight: 700; margin-left: 6px; vertical-align: middle; }
+.st-pending  { background: #e8f0fe; color: #1f4e9c; border: 1px solid #9db8e8; }
+.st-passed  { background: #e6f6e6; color: #1a7f1a; border: 1px solid #8ccf8c; }
+.st-failed  { background: #fdeaea; color: #c00; border: 1px solid #e08a8a; }
+.st-void    { background: #fff4e0; color: #b06a00; border: 1px solid #e8b45a; }
+.st-replaced{ background: #ececec; color: #666; border: 1px solid #ccc; }
+.elig { display: inline-block; border-radius: 4px; padding: 2px 8px;
+        font-size: 12px; font-weight: 700; white-space: nowrap; }
+.elig-ok   { background: #e6f6e6; color: #1a7f1a; border: 1px solid #8ccf8c; }
+.elig-bad  { background: #fdeaea; color: #c00; border: 1px solid #e08a8a; }
+.elig-none { background: #f2f2f2; color: #888; border: 1px solid #ddd; }
+.elig-count { color: #1a7f1a; font-size: 16px; }
+tr.row-eligible td { background: #f6fcf6; }
+tr.row-mixed td { background: #fff7f7; }
+td.detail { font-size: 12px; color: #555; }
+.contam { display: inline-block; background: #fdeaea; color: #c00; border-radius: 3px;
+          padding: 0 5px; margin: 1px 2px; font-size: 12px; }
+form.backfill { max-width: 560px; }
+form.backfill label { display: block; margin: 8px 0; font-size: 13px; }
+form.backfill input, form.backfill select { min-width: 220px; }

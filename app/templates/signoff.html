@@ -1,0 +1,199 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>签样页 · 丝印工坊</title>
+<link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+</head>
+<body>
+<header>
+  <h1>丝印工坊 · 签样页</h1>
+  <p class="sub">取样开单 · 按单号回填试印结果 · 核对哪些桶能沿用这次签样</p>
+  <nav class="topnav">
+    <a href="{{ url_for('index') }}">墨桶配比核对</a>
+    <a href="{{ url_for('signoff_page') }}" class="active">签样页</a>
+  </nav>
+</header>
+<main>
+
+{% with messages = get_flashed_messages(with_categories=true) %}
+  {% for category, message in messages %}
+  <div class="flash {{ category }}">{{ message }}</div>
+  {% endfor %}
+{% endwith %}
+{% if sim_error %}<div class="flash error">记录核对异常：{{ sim_error }}</div>{% endif %}
+
+<section>
+  <h2>一、开取样单（选当前有墨的桶）</h2>
+  <form method="post" action="{{ url_for('signoff_create') }}" class="inline">
+    <label>取样桶
+      <select name="bucket_id" required>
+        {% if ink_buckets %}
+          {% for b in ink_buckets %}
+          <option value="{{ b.id }}">{{ b.name }}（现墨 {{ '%.2f'|format(b.total) }} 克）</option>
+          {% endfor %}
+        {% else %}
+          <option value="">当前没有有墨的桶</option>
+        {% endif %}
+      </select>
+    </label>
+    <button type="submit" {{ '' if ink_buckets else 'disabled' }}>开取样单</button>
+  </form>
+  <p class="hint">
+    开单时保存取样桶内各色克数快照与当时流水位置。一次只跟踪一张单：再开新单会把上一张
+    仍在跟踪的单标记为「已被新单替换」，旧单不能再回填。
+    只有回填为<strong>试印通过</strong>的单，且桶内至今仍是取样时那份墨
+    （没混进新色浆或别份墨；同一份墨分开再汇回也可以），该桶才能沿用签样。
+    若称量更正改变了取样时桶内任一色的克数，原单自动作废，须重新取样。
+  </p>
+</section>
+
+{% if current %}
+<section>
+  <h2>二、当前跟踪单 {{ current.order.order_no }}
+    <span class="status st-{{ current.order.status }}">{{ current.status_label }}</span>
+  </h2>
+  <table class="grid narrow">
+    <tr><th>单号</th><td><strong>{{ current.order.order_no }}</strong></td>
+        <th>取样桶</th><td>{{ current.bucket_name }}（#{{ current.order.bucket_id }}）</td></tr>
+    <tr><th>开单时间</th><td>{{ current.order.created_at }}</td>
+        <th>回填时间</th><td>{{ current.order.filled_at or '—' }}</td></tr>
+    <tr><th>试印结果</th><td>
+      {% if current.order.result == 'pass' %}<span class="ok">通过</span>
+      {% elif current.order.result == 'fail' %}<span class="ng">不通过</span>
+      {% else %}<span class="muted">尚未回填</span>{% endif %}
+      {% if current.order.note %}（备注：{{ current.order.note }}）{% endif %}
+    </td>
+        <th>取样时墨量</th><td>{{ '%.2f'|format(current.snapshot_total) }} 克</td></tr>
+  </table>
+
+  <h3 class="subhead">取样时桶内配比（签样基准快照）</h3>
+  <table class="grid narrow">
+    <tr><th>色浆</th><th>克数</th><th>占比</th></tr>
+    {% for r in current.snapshot_rows %}
+    <tr><td>{{ r.color }}</td><td>{{ '%.2f'|format(r.grams) }} 克</td>
+        <td>{{ '%.2f'|format(r.percent) }}%</td></tr>
+    {% endfor %}
+  </table>
+
+  {% if current.order.status == 'pending' %}
+  <form method="post" action="{{ url_for('signoff_backfill') }}" class="card backfill">
+    <h3>按单号回填试印结果</h3>
+    <label>取样单号
+      <input name="order_no" value="{{ current.order.order_no }}" required>
+    </label>
+    <label>试印结论
+      <select name="result" required>
+        <option value="pass">试印通过（签样有效，可核对沿用桶）</option>
+        <option value="fail">试印不通过</option>
+      </select>
+    </label>
+    <label>备注（可选） <input name="note" placeholder="如：机长 14:30 试印确认"></label>
+    <button type="submit">回填试印结果</button>
+    <p class="hint">只有「待回填」的当前单可以回填；已回填、已替换、已作废的单都会被拒绝。</p>
+  </form>
+  {% elif current.order.status == 'void' %}
+  <div class="flash error">该单已作废：{{ current.order.void_reason or '取样克数被更正改变。' }}
+    请从上方选择有墨的桶重新开取样单。</div>
+  {% elif current.order.status == 'replaced' %}
+  <div class="flash warn">该单已被更新的取样单替换，不能再回填；请跟踪最新单号。</div>
+  {% elif current.order.status == 'failed' %}
+  <div class="flash warn">该单试印不通过，没有桶可以沿用本次签样。如墨已调整，请重新开取样单。</div>
+  {% endif %}
+</section>
+
+{% if current.order.status == 'passed' %}
+<section>
+  <h2>三、当前哪些桶能沿用 {{ current.order.order_no }} 这次签样</h2>
+  {% if current.trace_error %}
+  <div class="flash error">签样来源核对异常：{{ current.trace_error }}</div>
+  {% endif %}
+  <p class="now">共 <strong class="elig-count">{{ current.eligible_count }}</strong> 个桶
+     仍装着取样那份墨、可沿用通过的签样（按更正后最新流水追踪）。</p>
+  <table class="grid">
+    <tr><th>桶</th><th>当前墨量</th><th>其中取样墨</th><th>取样墨占比</th><th>沿用核对</th><th>说明</th></tr>
+    {% for r in current.rows %}
+    <tr class="row-{{ r.state }}">
+      <td><strong>{{ r.name }}</strong>
+        {% if r.must_pull %}<span class="pull">须撤下</span>{% endif %}
+      </td>
+      <td>{{ '%.2f'|format(r.total) }} 克</td>
+      <td>
+        {% if r.state == 'empty' %}<span class="muted">—</span>
+        {% else %}{{ '%.2f'|format(r.s_mass) }} 克{% endif %}
+      </td>
+      <td>
+        {% if r.state == 'empty' %}<span class="muted">—</span>
+        {% elif r.state == 'eligible' %}100.00%
+        {% else %}{{ '%.2f'|format(r.s_frac) }}%{% endif %}
+      </td>
+      <td>
+        {% if r.state == 'eligible' %}
+          <span class="elig elig-ok">可沿用</span>
+        {% elif r.state == 'mixed' %}
+          <span class="elig elig-bad">已混料·不可沿用</span>
+        {% elif r.state == 'none' %}
+          <span class="elig elig-none">不含取样墨</span>
+        {% else %}
+          <span class="muted">空桶</span>
+        {% endif %}
+      </td>
+      <td class="detail">
+        {% if r.state == 'eligible' %}
+          桶内仍是取样时那份墨；中途分装、转倒、分开再汇回均不改变同源关系。
+        {% elif r.state == 'mixed' %}
+          取样墨 {{ '%.2f'|format(r.s_mass) }} 克，已混入新色浆或别份墨：
+          {% for c, g in r.contaminants %}<span class="contam">{{ c }} +{{ '%.2f'|format(g) }} 克</span>{% endfor %}
+        {% elif r.state == 'none' %}
+          当前桶内没有来自本单取样墨的分量（墨在开单后未进入此桶，或已全部转出）。
+        {% else %}
+          空桶，无墨可沿用。
+        {% endif %}
+      </td>
+    </tr>
+    {% endfor %}
+  </table>
+  <p class="hint">
+    追踪规则：开单锚点之后的加色浆视为混入新料；转倒按源桶当时配比分出，同源墨的质量随转倒
+    等比例移动。因此同一桶墨被分到多个桶、或分开后再汇回，所有纯同源桶都判「可沿用」；
+    一旦桶内混入任何非取样墨，该桶及其再分出的桶都判「已混料·不可沿用」。
+  </p>
+</section>
+{% endif %}
+{% endif %}{# /current #}
+
+<section>
+  <h2>四、取样单记录</h2>
+  {% if orders %}
+  <table class="grid">
+    <tr><th>单号</th><th>取样桶</th><th>开单时间</th><th>状态</th><th>试印结果</th><th>回填时间</th><th>备注 / 作废原因</th></tr>
+    {% for o in orders %}
+    <tr>
+      <td><strong>{{ o.order_no }}</strong></td>
+      <td>{{ o.bucket_name }}</td>
+      <td>{{ o.created_at }}</td>
+      <td><span class="status st-{{ o.status }}">{{ o.status_label }}</span></td>
+      <td>
+        {% if o.result == 'pass' %}<span class="ok">通过</span>
+        {% elif o.result == 'fail' %}<span class="ng">不通过</span>
+        {% else %}<span class="muted">—</span>{% endif %}
+      </td>
+      <td>{{ o.filled_at or '—' }}</td>
+      <td class="detail">
+        {% if o.status == 'void' %}{{ o.void_reason }}
+        {% elif o.note %}{{ o.note }}
+        {% elif o.status == 'replaced' %}已被更新的取样单替换
+        {% else %}—{% endif %}
+      </td>
+    </tr>
+    {% endfor %}
+  </table>
+  {% else %}
+  <p class="muted">还没有取样单。先在上方选择有墨的桶开单。</p>
+  {% endif %}
+</section>
+
+</main>
+</body>
+</html>

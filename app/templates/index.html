@@ -10,6 +10,10 @@
 <header>
   <h1>丝印工坊 · 墨桶配比核对</h1>
   <p class="sub">水性墨分桶称量记录 · 更正后按原顺序核对 · 合格允差 ±{{ '%g'|format(tol) }} 个百分点</p>
+  <nav class="topnav">
+    <a href="{{ url_for('index') }}" class="active">墨桶配比核对</a>
+    <a href="{{ url_for('signoff_page') }}">签样页（取样单 / 试印回填 / 沿用核对）</a>
+  </nav>
 </header>
 <main>
 

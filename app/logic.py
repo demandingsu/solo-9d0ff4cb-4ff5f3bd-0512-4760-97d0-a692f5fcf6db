@@ -121,3 +121,91 @@ def describe(op, buckets):
                 f"加入「{op['color']}」色浆 {op['grams']:g} 克")
     return (f"从「{buckets[op['src_id']]['name']}」转倒 {op['grams']:g} 克"
             f"到「{buckets[op['dst_id']]['name']}」")
+
+
+# ---------------------------------------------------------------------------
+# 签样：取样墨 lineage（来源追踪）
+#
+# 开取样单时，取样桶内的全部墨即「取样时那份墨」，记为签样 lineage S，
+# 并保存当时各色克数快照与锚点操作（开单时流水末尾的 op id）。
+# 锚点之后的操作重放时，除颜色向量外再追踪每桶中 S 的质量：
+#   - 转倒按源桶当时总量比例分出 S 质量（与分色同一比例），
+#     所以同一份墨分开、再汇回，S 始终守恒且为纯 S，仍可沿用签样；
+#   - 加色浆只引入新料、不增加 S，携带 S 的桶被稀释即视为混入新色浆；
+#   - 从不含 S 的桶转来的墨不带 S，混入后该桶成为混合桶，不能沿用。
+# ---------------------------------------------------------------------------
+
+SNAP_EPS = 1e-7
+LINEAGE_EPS = 1e-6
+
+
+def snapshot_changed(snapshot, current_contents, eps=SNAP_EPS):
+    """更正重放后，取样锚点处取样桶内任一色的克数是否相对开单快照发生变化。"""
+    for color in set(snapshot) | set(current_contents):
+        old = float(snapshot.get(color, 0.0))
+        new = float(current_contents.get(color, 0.0))
+        if abs(old - new) > eps:
+            return True
+    return False
+
+
+def trace_sample(buckets, anchor_contents, ops_after, seed_bucket_id):
+    """从取样锚点状态重放锚点之后的操作，追踪取样墨 S 的质量去向。
+
+    参数：
+      anchor_contents: simulate 重放到锚点（含）得到的各桶各色克数；
+      ops_after:       锚点之后按登记顺序排列的操作（克数为更正后的现值）；
+      seed_bucket_id:  取样桶，锚点时刻其全部墨量都属于 S。
+    返回 (contents, s_mass)：
+      contents: 重放结束后各桶各色克数（与全量 simulate 结果一致）；
+      s_mass:   各桶中属于取样墨 S 的克数。
+    """
+    contents = {bid: dict(ct) for bid, ct in anchor_contents.items()}
+    s_mass = {bid: 0.0 for bid in buckets}
+    s_mass[seed_bucket_id] = total(contents.get(seed_bucket_id, {}))
+
+    for op in ops_after:
+        grams = op["grams"]
+        if op["type"] == "add":
+            bid = op["bucket_id"]
+            contents[bid][op["color"]] = contents[bid].get(op["color"], 0.0) + grams
+            # 新加的色浆是新料，不属于取样墨 S，S 质量不变。
+            continue
+
+        sid, did = op["src_id"], op["dst_id"]
+        stot = total(contents[sid])
+        moved_s = grams * s_mass[sid] / stot if stot > EPS else 0.0
+        # 与 simulate 完全相同的按源桶配比分出各色。
+        for color, amt in list(contents[sid].items()):
+            moved = grams * amt / stot if stot > EPS else 0.0
+            contents[did][color] = contents[did].get(color, 0.0) + moved
+            left = amt - moved
+            if left < EPS:
+                del contents[sid][color]
+            else:
+                contents[sid][color] = left
+        s_mass[sid] = max(0.0, s_mass[sid] - moved_s)
+        s_mass[did] += moved_s
+        if s_mass[sid] < LINEAGE_EPS:
+            s_mass[sid] = 0.0
+
+    return contents, s_mass
+
+
+def classify_lineage(total_mass, s_mass, eps=LINEAGE_EPS):
+    """按桶内总墨量与取样墨质量判定沿用资格，返回 (state, s_fraction)。
+
+    state:
+      eligible 桶内全是取样墨（含分开后汇回），可沿用通过的签样；
+      mixed    同时含取样墨与新色浆/别份墨，不可沿用；
+      none     不含取样墨；
+      empty    空桶。
+    """
+    if total_mass <= EPS:
+        return "empty", 0.0
+    s = min(max(s_mass, 0.0), total_mass)
+    if s >= total_mass - eps:
+        return "eligible", 1.0
+    if s > eps:
+        return "mixed", s / total_mass
+    return "none", 0.0
