@@ -1,0 +1,13 @@
+services:
+  web:
+    build: ./app
+    image: printshop-ink:latest
+    container_name: printshop-ink
+    ports:
+      - "8000:8000"
+    volumes:
+      - ink_data:/data
+    restart: unless-stopped
+
+volumes:
+  ink_data:

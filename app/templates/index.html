@@ -1,0 +1,167 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>丝印工坊 · 墨桶配比核对</title>
+<link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+</head>
+<body>
+<header>
+  <h1>丝印工坊 · 墨桶配比核对</h1>
+  <p class="sub">水性墨分桶称量记录 · 更正后按原顺序核对 · 合格允差 ±{{ '%g'|format(tol) }} 个百分点</p>
+</header>
+<main>
+
+{% with messages = get_flashed_messages(with_categories=true) %}
+  {% for category, message in messages %}
+  <div class="flash {{ category }}">{{ message }}</div>
+  {% endfor %}
+{% endwith %}
+{% if error %}<div class="flash error">记录核对异常：{{ error }}</div>{% endif %}
+
+<section>
+  <h2>一、目标配比（上机配方）</h2>
+  {% if recipe %}
+  <p class="now">当前配方：
+    {% for c, p in recipe.items() %}<span class="chip">{{ c }} {{ '%g'|format(p) }}%</span>{% endfor %}
+    <span class="chip">允差 ±{{ '%g'|format(tol) }} 个百分点</span>
+  </p>
+  {% else %}
+  <p class="now muted">尚未设置配方，各桶合格结论暂不判定。</p>
+  {% endif %}
+  <form method="post" action="{{ url_for('save_recipe') }}">
+    <table class="grid narrow">
+      <tr><th>色浆</th><th>百分比 %</th></tr>
+      {% for c, p in recipe_rows %}
+      <tr>
+        <td><input name="color" value="{{ c }}" placeholder="如：白"></td>
+        <td><input name="percent" type="number" step="0.01" min="0"
+                   value="{% if p is number %}{{ '%g'|format(p) }}{% endif %}" placeholder="如：70"></td>
+      </tr>
+      {% endfor %}
+    </table>
+    <p>合格允差（百分点）：<input name="tol" type="number" step="0.1" min="0" value="{{ '%g'|format(tol) }}">
+       <button type="submit">保存配方</button></p>
+    <p class="hint">各色百分比合计须等于 100%。空行会被忽略；要删掉某色，把它的色名清空再保存即可。</p>
+  </form>
+</section>
+
+<section>
+  <h2>二、墨桶（每桶容量与实时结论）</h2>
+  <form method="post" action="{{ url_for('add_bucket') }}" class="inline">
+    <input name="name" placeholder="桶名，如 A桶" required>
+    <input name="capacity" type="number" step="0.1" min="1" placeholder="容量（克）" required>
+    <button type="submit">添加桶</button>
+  </form>
+  {% if buckets %}
+  <table class="grid">
+    <tr><th>桶</th><th>容量</th><th>现墨量</th><th>当前配比（各色克数 / 实际% / 目标%）</th><th>结论</th></tr>
+    {% for b in buckets %}
+    <tr>
+      <td><strong>{{ b.name }}</strong>
+        {% if b.must_pull %}
+        <span class="pull">须撤下</span>
+        <form method="post" action="{{ url_for('clear_pull', bucket_id=b.id) }}" class="inline">
+          <button type="submit" class="small">已撤下，取消标记</button>
+        </form>
+        {% endif %}
+      </td>
+      <td>{{ '%g'|format(b.capacity) }} 克</td>
+      <td>{{ '%.2f'|format(b.total) }} 克</td>
+      <td>
+        {% if b.rows %}
+          {% for r in b.rows %}
+          <div class="ratio {{ 'ok' if r.ok else 'ng' }}">{{ r.color }}：{{ '%.2f'|format(r.grams) }} 克，{{ '%.2f'|format(r.actual) }}%
+            {%- if r.target is not none %}（目标 {{ '%g'|format(r.target) }}%）{% else %}（配方外）{% endif -%}
+          </div>
+          {% endfor %}
+        {% else %}
+          <span class="muted">空桶</span>
+        {% endif %}
+      </td>
+      <td>
+        {% if b.qualified is sameas true %}
+          <span class="ok">合格</span>
+        {% elif b.qualified is sameas false %}
+          <span class="ng">不合格</span><div class="reason">{{ b.reason }}</div>
+        {% else %}
+          <span class="muted">未判定</span><div class="reason">{{ b.reason }}</div>
+        {% endif %}
+      </td>
+    </tr>
+    {% endfor %}
+  </table>
+  {% else %}
+  <p class="muted">还没有桶，请先添加。</p>
+  {% endif %}
+</section>
+
+<section>
+  <h2>三、登记操作（按整克）</h2>
+  {% if buckets %}
+  <div class="cols">
+    <form method="post" action="{{ url_for('op_add') }}" class="card">
+      <h3>加色浆</h3>
+      <label>桶
+        <select name="bucket_id">
+          {% for b in buckets %}<option value="{{ b.id }}">{{ b.name }}</option>{% endfor %}
+        </select>
+      </label>
+      <label>色浆 <input name="color" list="colorlist" required></label>
+      <label>克数 <input name="grams" type="number" min="1" step="1" required></label>
+      <button type="submit">登记加色浆</button>
+    </form>
+    <form method="post" action="{{ url_for('op_transfer') }}" class="card">
+      <h3>桶间转倒</h3>
+      <label>源桶
+        <select name="src_id">
+          {% for b in buckets %}<option value="{{ b.id }}">{{ b.name }}</option>{% endfor %}
+        </select>
+      </label>
+      <label>目标桶
+        <select name="dst_id">
+          {% for b in buckets %}<option value="{{ b.id }}">{{ b.name }}</option>{% endfor %}
+        </select>
+      </label>
+      <label>克数 <input name="grams" type="number" min="1" step="1" required></label>
+      <button type="submit">登记转倒</button>
+    </form>
+  </div>
+  <datalist id="colorlist">
+    {% for c in known_colors %}<option value="{{ c }}">{% endfor %}
+  </datalist>
+  <p class="hint">转倒按源桶当时的配比分出各色，分量不取整；登记时若墨量不足或超容量会被拒绝并说明原因。</p>
+  {% else %}
+  <p class="muted">先添加桶才能登记操作。</p>
+  {% endif %}
+</section>
+
+<section>
+  <h2>四、称量记录（按登记顺序核对）</h2>
+  {% if ops %}
+  <table class="grid">
+    <tr><th>#</th><th>操作</th><th>更正克数</th></tr>
+    {% for op in ops %}
+    <tr>
+      <td>{{ op.seq }}</td>
+      <td>{{ op.desc }}</td>
+      <td>
+        <form method="post" action="{{ url_for('op_correct', op_id=op.id) }}" class="inline">
+          <input name="grams" type="number" min="1" step="1" value="{{ '%g'|format(op.grams) }}">
+          <button type="submit" class="small">更正</button>
+        </form>
+      </td>
+    </tr>
+    {% endfor %}
+  </table>
+  <p class="hint">更正某条克数后，系统按原顺序用实称克数从头核对全部记录；若有步骤因墨量不足或超容量做不成，
+    会指出第一笔冲突且原记录照旧。更正成功时，由合格变为不合格的桶会被标为「须撤下」。</p>
+  {% else %}
+  <p class="muted">暂无记录。</p>
+  {% endif %}
+</section>
+
+</main>
+</body>
+</html>
